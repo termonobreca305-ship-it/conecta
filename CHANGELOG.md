@@ -36,3 +36,8 @@
 - Cliente inclui leitura de estado das rotas `/mobile/v1/network/routes`.
 - Documentada a topologia PC local → Android e migração futura para nuvem.
 - API Central passa a implementar pesquisa, adição e listagem de contactos por número ORBILINK.
+
+## 1.0.2 — 2026-12-27
+- Actualizado o painel para consultar também estado Core e rotas durante a actualização dos dados.
+- Resposta do Assistente apresentada de forma legível, incluindo indicação explícita de modo de regras.
+- Contrato de integração actualizado para os novos endpoints de eventos, Mesh, Core e Assistente.
