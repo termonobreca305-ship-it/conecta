@@ -1,4 +1,4 @@
-# ORBILINK Mobile 0.4
+# ORBILINK Mobile 1.0.1
 
 Aplicação Flutter Android cliente da plataforma ORBILINK.
 
@@ -35,3 +35,29 @@ O Android nativo inclui agora uma captura de profundidade ARCore (Raw Depth 16-b
 ## v0.5.4 — DUAL VISION ENGINE (protótipo)
 
 Inclui seleção 3D Screen/Visão AR durante a chamada. A Visão AR abre a câmara traseira como feed local e sobrepõe a geometria espacial recebida, quando disponível. A compatibilidade com câmaras simultâneas depende do dispositivo. Esta entrega não equivale a projeção física nem a ARCore world-locked; consultar `docs/DUAL_VISION_ENGINE_v0.5.4.md`.
+
+
+## ORBILINK MOBILE 1.0.0
+
+Esta versão prepara a experiência móvel de identidade e contactos por número ORBILINK:
+- Registo com província obrigatória (códigos 01–21).
+- Leitura do número atribuído pelo Core na resposta de registo, incluindo resposta com objeto `user` aninhado.
+- Ecrã de contactos com pesquisa por número ORBILINK e ação para guardar contacto.
+- Estado do Core apresentado sem declarar ligação quando o estado não foi confirmado.
+- Mantém autenticação Bearer, cache/sincronização, mensagens, WebRTC e módulos espaciais experimentais existentes.
+
+### Dependências obrigatórias do Core
+O Mobile 1.0.0 necessita que o Core implemente os endpoints de registo com atribuição de número e `/mobile/v1/contacts/lookup`, `/mobile/v1/contacts` e `GET /mobile/v1/contacts`. O contrato completo está em `docs/CONTRATO_API_MOVEL_FASE_2.md`. Sem o Core atualizado, a interface pode ser preparada, mas registo com número e gestão de contactos não podem ser confirmados como funcionais.
+
+### Validação antes de distribuir
+Executar `flutter pub get`, `flutter analyze` e `flutter build apk --release` num ambiente com Flutter e Android SDK. Testar com dois telemóveis e duas contas: registo em províncias diferentes, números distintos, pesquisa/adição cruzada, login noutro dispositivo e mensagens. Não distribuir como produção antes desses testes e da implementação dos endpoints no Core.
+
+\n## Ligação ao ORBILINK CENTRAL v0.7 (PC local)
+- A API móvel do Central escuta por defeito na porta TCP `8100` e usa o prefixo `/mobile/v1`.
+- No Android físico, configurar `http://IP_DO_PC_NA_REDE:8100` no ecrã de autenticação. Não usar `localhost` nem `127.0.0.1`, porque esses endereços apontam para o próprio telefone.
+- O PC e o telefone devem estar na mesma rede Wi-Fi/LAN durante o teste local; permitir a porta TCP 8100 na firewall do Windows.
+- Para definir um endereço inicial na compilação: `flutter build apk --release --dart-define=ORBILINK_API_URL=http://192.168.1.X:8100`. O endereço guardado pelo utilizador tem prioridade.
+- Antes de registar ou iniciar sessão, a APP confirma `GET /mobile/v1/health`.
+- Contactos por número usam `POST /mobile/v1/contacts/lookup`, `POST /mobile/v1/contacts` e `GET /mobile/v1/contacts`, agora implementados no Core v0.7.
+- Mensagens, sincronização, presença, WebSocket e sinalização WebRTC usam a mesma API móvel autenticada. Para chamadas fora da LAN, configurar HTTPS e TURN no servidor.
+- `localhost` é reservado para processos que correm no próprio PC; o Android deve usar o IP do PC ou o domínio público quando a Central migrar para nuvem.
