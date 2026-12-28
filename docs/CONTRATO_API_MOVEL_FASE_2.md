@@ -25,8 +25,8 @@ Resposta: `{ "service": "orbilink-mobile-api", "api_version": "v1", "status": "o
 
 ### Autenticação
 `POST /mobile/v1/auth/register`
-Body: `{ "display_name": "Nome", "password": "mínimo definido pelo servidor" }`.
-Resposta: `{ "access_token": "...", "token_type": "Bearer", "user": { "orbid": "ORB-...", "display_name": "Nome" } }`.
+Body: `{ "display_name": "Nome", "password": "mínimo definido pelo servidor", "provincia": "01" }`.
+A província é obrigatória no registo e usa código estável de `01` a `21` conforme a tabela oficial abaixo. O Core cria a conta e atribui o número automaticamente, numa única transação. Resposta obrigatória: `{ "access_token": "...", "token_type": "Bearer", "user": { "orbid": "ORB-...", "numero": "ORB-...", "provincia": "01", "display_name": "Nome" } }`. O número tem de ser único e permanente; não pode ser gerado no cliente.
 
 `POST /mobile/v1/auth/login`
 Body: `{ "orbid": "ORB-...", "password": "..." }`.
@@ -42,6 +42,15 @@ Resposta igual ao registo.
 - `GET /mobile/v1/peers` — pares e estado de confiança.
 - `GET /mobile/v1/events` — eventos recentes permitidos ao utilizador.
 - `GET /mobile/v1/mesh` — rotas e estatísticas Mesh.
+
+### Contactos por número ORBILINK
+`POST /mobile/v1/contacts/lookup` body `{ "numero": "ORB-..." }` — pesquisa um número exato e devolve apenas os campos públicos mínimos: `{ "user": { "numero": "ORB-...", "orbid": "ORB-...", "display_name": "Nome" } }`. Não revela e-mail, telefone externo, credenciais ou dados privados.
+
+`POST /mobile/v1/contacts` body `{ "numero": "ORB-..." }` — guarda o utilizador encontrado nos contactos da conta autenticada. Deve ser idempotente, impedir adicionar a própria identidade e rejeitar números inexistentes.
+
+`GET /mobile/v1/contacts` — lista os contactos guardados, incluindo estado online/offline e identificador para abrir conversa.
+
+A lista de contactos pertence à conta, não ao armazenamento local do telefone; deve reaparecer após novo login noutro dispositivo.
 
 ### Mensagens
 - `GET /mobile/v1/peers/{node_id}/messages` — histórico permitido.
@@ -71,3 +80,33 @@ Quando o backend estiver pronto, definir WebSocket autenticado em `/mobile/v1/re
 
 ## Mapeamento com a ORBILINK v0.4 atual
 A v0.4 disponibiliza rotas internas em `/api/*` (status, identity, peers, messages, events, mesh e IA), mas não implementa utilizadores, tokens Bearer, isolamento por conta nem a camada `/mobile/v1/*`. O backend deve criar uma camada móvel autenticada que invoque os motores existentes de forma controlada. Não basta renomear ou fazer proxy aberto das rotas `/api/*`.
+
+
+## Códigos de província usados pelo Mobile 1.0.0
+A aplicação envia um código numérico estável de dois dígitos. O Core deve manter exatamente este mapeamento, sem depender da ordem alfabética apresentada no ecrã:
+
+| Código | Província |
+|---|---|
+| 01 | Cabinda |
+| 02 | Zaire |
+| 03 | Uíge |
+| 04 | Bengo |
+| 05 | Luanda |
+| 06 | Icolo e Bengo |
+| 07 | Cuanza-Norte |
+| 08 | Malanje |
+| 09 | Lunda-Norte |
+| 10 | Lunda-Sul |
+| 11 | Cuanza-Sul |
+| 12 | Benguela |
+| 13 | Huambo |
+| 14 | Bié |
+| 15 | Moxico |
+| 16 | Moxico Leste |
+| 17 | Cuando |
+| 18 | Cubango |
+| 19 | Namibe |
+| 20 | Huíla |
+| 21 | Cunene |
+
+**Obrigação do Core:** atribuir número em sequência/transação atómica, com restrição UNIQUE na base de dados e política definida para concorrência. A APP não deve fabricar números nem assumir que um pedido foi concluído sem resposta confirmada do Core.

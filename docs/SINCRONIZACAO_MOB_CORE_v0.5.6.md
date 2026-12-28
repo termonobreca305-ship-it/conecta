@@ -23,7 +23,7 @@ Cada operação tem `op_id`; o Core grava o efeito e o resultado na mesma transa
 
 ## Dados sincronizados no snapshot
 - Identidade do utilizador.
-- Contactos aprovados e pares conhecidos.
+- Contactos guardados pelo utilizador e pares conhecidos.
 - Histórico recente de mensagens (máximo 500 por utilizador).
 - Chamadas recebidas pendentes.
 - Estado resumido do Core: nó central, nós conhecidos, estatísticas Mesh e contador de mensagens do Core.
@@ -40,3 +40,7 @@ Cada operação tem `op_id`; o Core grava o efeito e o resultado na mesma transa
 - A sincronização periódica requer que a aplicação esteja aberta ou volte ao primeiro plano; não foi configurado um serviço Android de execução permanente.
 - O snapshot é completo para os domínios listados, mas ainda não sincroniza ficheiros multimédia, reconstrução 3D, modelos IA ou todos os dados internos de cada motor.
 - Flutter/Dart SDK não está disponível neste ambiente; é necessário executar `flutter analyze` e `flutter build apk` num ambiente Android/Flutter antes de distribuir a aplicação.
+
+
+## Compatibilidade com Mobile 1.0.0
+O snapshot deve preferencialmente incluir `contacts` como lista de contactos ORBILINK guardados pelo utilizador. A APP mantém fallback temporário para `peers` durante a migração. A lista canónica deve ser a relação de contactos por conta, e não todos os dispositivos/nós descobertos na rede.

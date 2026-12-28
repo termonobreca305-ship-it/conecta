@@ -24,7 +24,9 @@ class OrbilinkApi {
   static Future<OrbilinkApi> load() async {
     final prefs = await SharedPreferences.getInstance();
     final api = OrbilinkApi(
-      prefs.getString(_urlKey) ?? 'http://192.168.1.10:8100',
+      prefs.getString(_urlKey) ??
+          const String.fromEnvironment('ORBILINK_API_URL',
+              defaultValue: 'http://192.168.1.10:8100'),
     );
     api.accessToken = await _secure.read(key: _tokenKey);
     return api;
@@ -100,7 +102,7 @@ class OrbilinkApi {
       authenticated: false,
     ));
     await _acceptAuthResponse(data);
-    return data;
+    return _normaliseIdentityResponse(data);
   }
 
   Future<Map<String, dynamic>> login({
@@ -113,7 +115,18 @@ class OrbilinkApi {
       authenticated: false,
     ));
     await _acceptAuthResponse(data);
-    return data;
+    return _normaliseIdentityResponse(data);
+  }
+
+  Map<String, dynamic> _normaliseIdentityResponse(Map<String, dynamic> data) {
+    final user = data['user'] is Map
+        ? Map<String, dynamic>.from(data['user'] as Map)
+        : <String, dynamic>{};
+    final result = <String, dynamic>{...user, ...data};
+    result['orbid'] ??= user['orbid'] ?? user['orb_id'];
+    result['numero'] ??= user['numero'] ?? user['number'] ??
+        user['phone_number'] ?? data['number'] ?? data['numero_orbilink'];
+    return result;
   }
 
   Future<void> _acceptAuthResponse(Map<String, dynamic> data) async {
@@ -125,6 +138,10 @@ class OrbilinkApi {
     }
     await _saveToken(token);
   }
+
+  /// Atribui número a uma conta que ainda não o tem (código de província '01' a '21').
+  Future<Map<String, dynamic>> pedirNumero(String provincia) async =>
+      _asMap(await _post('/mobile/v1/identity/number', {'provincia': provincia}));
 
   Future<Map<String, dynamic>> me() async =>
       _asMap(await _get('/mobile/v1/auth/me'));
@@ -146,6 +163,9 @@ class OrbilinkApi {
 
   Future<Map<String, dynamic>> status() async =>
       _asMap(await _get('/mobile/v1/status'));
+
+  Future<Map<String, dynamic>> networkRoutes() async =>
+      _asMap(await _get('/mobile/v1/network/routes'));
 
   Future<Map<String, dynamic>> syncSnapshot(String deviceId) async =>
       _asMap(await _get('/mobile/v1/sync/snapshot?device_id=${Uri.encodeQueryComponent(deviceId)}'));
@@ -249,6 +269,55 @@ class OrbilinkApi {
   Future<Map<String, dynamic>> mesh() async =>
       _asMap(await _get('/mobile/v1/mesh'));
 
+  /// Procura uma identidade pelo número ORBILINK. O Core deve devolver
+  /// apenas dados públicos mínimos e nunca dados privados da conta.
+  Future<Map<String, dynamic>> lookupContact(String number) async =>
+      _asMap(await _post('/mobile/v1/contacts/lookup', {'numero': number}));
+
+  /// Guarda uma identidade encontrada na lista de contactos da conta autenticada.
+  Future<Map<String, dynamic>> addContact(String number) async =>
+      _asMap(await _post('/mobile/v1/contacts', {'numero': number}));
+
+  Future<void> deleteContact(String id) async {
+    _decodeResponse(await http.delete(_uri('/mobile/v1/contacts/${Uri.encodeComponent(id)}'), headers: _headers)
+        .timeout(const Duration(seconds: 10)));
+  }
+  Future<List<dynamic>> notifications() async => _asList(await _get('/mobile/v1/notifications'));
+  Future<void> changePassword(String current, String next) async { await _post('/mobile/v1/auth/password', {'current': current, 'new': next}); }
+  Future<void> logoutOthers() async { await _post('/mobile/v1/auth/logout-others', {}); }
+
+  Future<void> sendFile(String peer, String kind, List<int> bytes, [String name = '']) async {
+    await _post('/mobile/v1/peers/${Uri.encodeComponent(peer)}/files', {'kind': kind, 'data': base64Encode(bytes), 'name': name}, timeout: const Duration(seconds: 60));
+  }
+  Future<List<int>> file(String id) async {
+    final r = await http.get(_uri('/mobile/v1/files/$id'), headers: _headers).timeout(const Duration(seconds: 60));
+    if (r.statusCode != 200) _decodeResponse(r);
+    return r.bodyBytes;
+  }
+  Future<Map<String, dynamic>> privacy([Map<String, dynamic>? change]) async =>
+      _asMap(change == null ? await _get('/mobile/v1/privacy') : await _post('/mobile/v1/privacy', change));
+
+  Future<void> changeMessage(String id, String? text) async { await _post('/mobile/v1/messages/$id', {'text': text}); }
+  Future<void> block(String id, bool blocked) async { await _post('/mobile/v1/contacts/${Uri.encodeComponent(id)}/block', {'blocked': blocked}); }
+  Future<List<dynamic>> callHistory() async => _asList(await _get('/mobile/v1/calls-history'));
+  Future<void> rename(String name) async { await _post('/mobile/v1/account/name', {'name': name}); }
+  Future<void> deleteAccount(String password) async { await _post('/mobile/v1/account/delete', {'password': password}); await clearSession(); }
+
+  Future<void> typing(String peer) async { await _post('/mobile/v1/peers/${Uri.encodeComponent(peer)}/typing', {}); }
+  Future<bool> peerTyping(String peer) async => _asMap(await _get('/mobile/v1/peers/${Uri.encodeComponent(peer)}/typing'))['typing'] == true;
+  Future<void> setPhoto(List<int> bytes) async { await _post('/mobile/v1/account/photo', {'data': base64Encode(bytes)}); }
+  Future<List<int>?> photo(String id) async {
+    final r = await http.get(_uri('/mobile/v1/photo/${Uri.encodeComponent(id)}'), headers: _headers).timeout(const Duration(seconds: 10));
+    return r.statusCode == 200 ? r.bodyBytes : null;
+  }
+
+  Future<dynamic> groupGet(String path) => _get('/mobile/v1/groups$path');
+  Future<dynamic> groupPost(String path, Map<String, dynamic> body) => _post('/mobile/v1/groups$path', body);
+  Future<void> engine(String name, bool on) async { await _post('/mobile/v1/engines/$name', {'on': on}); }
+
+  Future<List<dynamic>> contacts() async =>
+      _asList(await _get('/mobile/v1/contacts'));
+
   Future<List<dynamic>> messages(String nodeId) async => _asList(
         await _get('/mobile/v1/peers/${Uri.encodeComponent(nodeId)}/messages'),
       );
@@ -259,7 +328,7 @@ class OrbilinkApi {
       );
 
   Future<dynamic> askAssistant(String text) =>
-      _post('/mobile/v1/assistant/messages', {'text': text});
+      _post('/mobile/v1/assistant/messages', {'text': text}, timeout: const Duration(seconds: 120));
 
   Future<Map<String, dynamic>> createCall({required String peerId, required Map<String, dynamic> offer, String mode = 'video3d'}) async =>
       _asMap(await _post('/mobile/v1/calls', {'peer_id': peerId, 'offer': offer, 'mode': mode}));
@@ -294,12 +363,13 @@ class OrbilinkApi {
     String path,
     Map<String, dynamic> body, {
     bool authenticated = true,
+    Duration timeout = const Duration(seconds: 15),
   }) async {
     final headers = Map<String, String>.from(_headers);
     if (!authenticated) headers.remove('Authorization');
     final response = await http
         .post(_uri(path), headers: headers, body: jsonEncode(body))
-        .timeout(const Duration(seconds: 15));
+        .timeout(timeout);
     return _decodeResponse(response);
   }
 

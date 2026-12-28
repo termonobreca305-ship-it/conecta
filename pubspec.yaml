@@ -1,7 +1,7 @@
 name: orbilink_mobile
 description: Aplicacao Android cliente da plataforma ORBILINK.
 publish_to: 'none'
-version: 1.0.2+16
+version: 1.0.8+22
 environment:
   sdk: '>=3.3.0 <4.0.0'
 dependencies:
@@ -13,6 +13,14 @@ dependencies:
   cupertino_icons: ^1.0.8
   flutter_webrtc: ^0.12.11
   permission_handler: ^11.3.1
+  qr_flutter: ^4.1.0
+  image_picker: ^1.1.2
+  record: ^6.0.0
+  audioplayers: ^6.1.0
+  path_provider: ^2.1.4
+  file_selector: ^1.0.3
+  share_plus: ^10.1.4
+  mobile_scanner: ^6.0.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

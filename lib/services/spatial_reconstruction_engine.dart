@@ -14,11 +14,14 @@ class SpatialReconstructionEngine {
   StreamSubscription<dynamic>? _subscription;
   final StreamController<SpatialFrame> _frames =
       StreamController<SpatialFrame>.broadcast();
+  final StreamController<String> _status = StreamController<String>.broadcast();
+  String? lastError;
   bool _initialized = false;
   bool _capturing = false;
   bool _volumetric = false;
 
   Stream<SpatialFrame> get frames => _frames.stream;
+  Stream<String> get status => _status.stream;
   bool get isCapturing => _capturing || _volumetric;
   bool get isVolumetric => _volumetric;
 
@@ -32,7 +35,9 @@ class SpatialReconstructionEngine {
       if (_initialized) {
         _subscription = _events.receiveBroadcastStream().listen(
           (event) {
-            if (event is Map) {
+            if (event is Map && event['kind'] == 'orbilink.spatial.status') {
+              _status.add(event['message']?.toString() ?? '');
+            } else if (event is Map) {
               try {
                 _frames.add(SpatialFrame.fromMap(
                     Map<String, dynamic>.from(event)));
@@ -65,7 +70,8 @@ class SpatialReconstructionEngine {
           ) ??
           false;
       return _capturing;
-    } on PlatformException {
+    } on PlatformException catch (e) {
+      lastError = e.message ?? e.code;
       return false;
     }
   }
@@ -103,6 +109,7 @@ class SpatialReconstructionEngine {
     await stopCapture();
     await _subscription?.cancel();
     if (!_frames.isClosed) await _frames.close();
+    if (!_status.isClosed) await _status.close();
   }
 }
 

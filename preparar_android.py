@@ -1,11 +1,13 @@
 """Gera o projeto Android e aplica as configurações. Correr nesta pasta (precisa do Flutter)."""
+import hashlib
 import re
 import shutil
 import subprocess
+import urllib.request
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent
-PERMISSOES = ("INTERNET", "CAMERA", "RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS", "ACCESS_NETWORK_STATE")
+PERMISSOES = ("INTERNET", "CAMERA", "RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS", "ACCESS_NETWORK_STATE", "POST_NOTIFICATIONS")
 
 
 def manifesto(texto):
@@ -30,6 +32,22 @@ def gradle(texto):
     return texto
 
 
+MODELO_URL = ("https://storage.googleapis.com/mediapipe-models/face_landmarker/"
+              "face_landmarker/float16/1/face_landmarker.task")
+
+
+def descarregar_modelo(app):
+    destino = app / "src/main/assets/face_landmarker.task"
+    if destino.exists():
+        return
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    print("A descarregar o modelo do rosto 3D...")
+    parcial = destino.with_suffix(".parcial")
+    urllib.request.urlretrieve(MODELO_URL, parcial)
+    print("SHA-256:", hashlib.sha256(parcial.read_bytes()).hexdigest())
+    parcial.replace(destino)
+
+
 def aplicar(caminho, funcao):
     caminho.write_text(funcao(caminho.read_text(encoding="utf-8")), encoding="utf-8")
 
@@ -49,6 +67,7 @@ if __name__ == "__main__":
     destino.mkdir(parents=True, exist_ok=True)
     for f in (RAIZ / "android_native/app/src/main/kotlin/com/orbilink/mobile").glob("*.kt"):
         shutil.copy(f, destino / f.name)
+    descarregar_modelo(app)
     aplicar(app / "src/main/AndroidManifest.xml", manifesto)
     aplicar(next(app.glob("build.gradle*")), gradle)
     subprocess.run([flutter, "pub", "get"], cwd=RAIZ, check=True)

@@ -61,3 +61,8 @@ Executar `flutter pub get`, `flutter analyze` e `flutter build apk --release` nu
 - Contactos por número usam `POST /mobile/v1/contacts/lookup`, `POST /mobile/v1/contacts` e `GET /mobile/v1/contacts`, agora implementados no Core v0.7.
 - Mensagens, sincronização, presença, WebSocket e sinalização WebRTC usam a mesma API móvel autenticada. Para chamadas fora da LAN, configurar HTTPS e TURN no servidor.
 - `localhost` é reservado para processos que correm no próprio PC; o Android deve usar o IP do PC ou o domínio público quando a Central migrar para nuvem.
+
+
+## Gerar APK no GitHub Actions
+
+Consultar `GUIA_GERAR_APK_GITHUB.md`. O workflow em `.github/workflows/apk.yml` gera o APK release e publica-o em Actions → Artifacts.

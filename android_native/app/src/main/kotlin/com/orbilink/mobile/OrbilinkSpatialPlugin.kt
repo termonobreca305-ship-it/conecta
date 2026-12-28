@@ -129,7 +129,9 @@ class OrbilinkSpatialPlugin : FlutterPlugin, ActivityAware,
     private fun analyze(proxy: ImageProxy) {
         try {
             if (!capturing.get()) return
-            val bitmap = proxy.toBitmap()
+            val raw = proxy.toBitmap()
+            val rotation = android.graphics.Matrix().apply { postRotate(proxy.imageInfo.rotationDegrees.toFloat()) }
+            val bitmap = android.graphics.Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, rotation, true)
             val mpImage = BitmapImageBuilder(bitmap).build()
             val output = landmarker?.detectForVideo(mpImage, SystemClock.uptimeMillis())
             val face = output?.faceLandmarks()?.firstOrNull()

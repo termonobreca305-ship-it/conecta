@@ -40,6 +40,9 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   String _dualVisionMode = 'screen';
   bool _environmentStarting = false;
   int _lastIceId = 0;
+  Timer? _statsTimer;
+  StreamSubscription<String>? _spatialStatusSub;
+  String _appliedProfile = '';
   final List<Map<String, dynamic>> _pendingLocalIce = [];
   RTCDataChannel? _spatialChannel;
   StreamSubscription<SpatialFrame>? _spatialSubscription;
@@ -78,12 +81,13 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       _pc!.onTrack = (event) { if (event.streams.isNotEmpty && mounted) setState(() => _remote.srcObject = event.streams.first); };
       _pc!.onConnectionState = (state) { if (!mounted) return; setState(() => _status = 'Ligação: ${state.name}'); };
       _spatialSubscription = _spatial.frames.listen(_onLocalSpatialFrame);
+      _spatialStatusSub = _spatial.status.listen((m) { if (mounted) setState(() => _spatialStatus = m); });
       _localStream = await navigator.mediaDevices.getUserMedia(_ai.mediaConstraints);
       _local.srcObject = _localStream;
       for (final track in _localStream!.getTracks()) { await _pc!.addTrack(track, _localStream!); }
       if (_incoming) { await _acceptIncoming(); } else { await _startOutgoing(); }
-      final profile = _ai.recommend(packetLossPercent: null, jitterMs: null, roundTripMs: null);
-      _quality = '${profile.label} · ${profile.height}p';
+      _quality = 'a medir a rede…';
+      _statsTimer = Timer.periodic(const Duration(seconds: 5), (_) => _adaptQuality());
       _connectCallEvents();
       _poll = Timer.periodic(const Duration(seconds: 5), (_) => _syncSignals());
       if (mounted) setState(() {});
@@ -105,6 +109,73 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
         } catch (_) { /* ignora evento inválido */ }
       }, onError: (_) {}, onDone: () { _events = null; });
     } catch (_) { /* polling HTTP é o mecanismo de recuperação */ }
+  }
+
+  /// Lê as métricas reais do WebRTC e ajusta o vídeo enviado.
+  Future<void> _adaptQuality() async {
+    final pc = _pc;
+    if (pc == null) return;
+    try {
+      double? loss, jitter, rtt;
+      for (final report in await pc.getStats()) {
+        final v = report.values;
+        double? n(String key) => v[key] is num ? (v[key] as num).toDouble() : null;
+        if (report.type == 'remote-inbound-rtp' && (v['kind'] ?? v['mediaType']) == 'video') {
+          final f = n('fractionLost'), j = n('jitter'), r = n('roundTripTime');
+          if (f != null) loss = f * 100;
+          if (j != null) jitter = j * 1000;
+          if (r != null) rtt = r * 1000;
+        } else if (report.type == 'candidate-pair' && v['state'] == 'succeeded' && rtt == null) {
+          final r = n('currentRoundTripTime');
+          if (r != null) rtt = r * 1000;
+        }
+      }
+      if (loss == null && jitter == null && rtt == null) return;
+      final profile = _ai.recommend(packetLossPercent: loss, jitterMs: jitter, roundTripMs: rtt);
+      if (profile.label != _appliedProfile) {
+        for (final sender in await pc.getSenders()) {
+          if (sender.track?.kind != 'video') continue;
+          final parameters = sender.parameters;
+          final encodings = parameters.encodings;
+          if (encodings == null || encodings.isEmpty) continue;
+          for (final e in encodings) {
+            e.maxBitrate = profile.maxBitrate;
+            e.scaleResolutionDownBy = 720 / profile.height;
+          }
+          if (await sender.setParameters(parameters)) _appliedProfile = profile.label;
+        }
+      }
+      if (mounted) setState(() => _quality = '${profile.label} · ${rtt?.round() ?? '?'} ms · perda ${loss?.toStringAsFixed(1) ?? '?'}%');
+    } catch (_) { /* a chamada continua sem adaptação */ }
+  }
+
+  Future<void> _toggleFaceCapture() async {
+    if (_spatial.isCapturing) {
+      await _spatial.stopCapture();
+      await _restoreLocalCameraAfterDepth();
+      if (mounted) setState(() => _spatialStatus = 'Captura 3D desligada');
+      return;
+    }
+    final consent = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Ativar rosto 3D?'),
+        content: const Text('A câmara frontal mede os pontos do teu rosto e envia-os ao contacto. O teu vídeo fica desligado enquanto o rosto 3D estiver ativo.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Agora não')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Autorizar')),
+        ],
+      ),
+    ) ?? false;
+    if (!consent) return;
+    await _stopEnvironmentView();
+    if (mounted) setState(() => _dualVisionMode = 'screen');
+    await _suspendLocalCameraForDepth();
+    final started = await _spatial.startCapture(consentGranted: true);
+    if (!started) await _restoreLocalCameraAfterDepth();
+    if (mounted) setState(() => _spatialStatus = started
+        ? 'Rosto 3D ativo'
+        : 'Rosto 3D falhou: ${_spatial.lastError ?? 'motor indisponível'}');
   }
 
   void _attachSpatialChannel(RTCDataChannel channel) {
@@ -319,10 +390,10 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
         : 'Depth API indisponível ou ARCore não instalado neste Android');
   }
   Future<void> _end() async {
-    _poll?.cancel(); await _stopEnvironmentView(); await _spatialSubscription?.cancel(); await _spatialChannel?.close(); await _spatial.dispose(); await _restoreLocalCameraAfterDepth(); await _spatialVideoStream?.dispose(); if (_callId != null) { try { await widget.api.endCall(_callId!); } catch (_) {} }
+    _poll?.cancel(); _statsTimer?.cancel(); await _stopEnvironmentView(); await _spatialSubscription?.cancel(); await _spatialChannel?.close(); await _spatial.dispose(); await _restoreLocalCameraAfterDepth(); await _spatialVideoStream?.dispose(); if (_callId != null) { try { await widget.api.endCall(_callId!); } catch (_) {} }
     await _pc?.close(); await _localStream?.dispose(); if (mounted) Navigator.pop(context);
   }
-  @override void dispose() { WidgetsBinding.instance.removeObserver(this); _poll?.cancel(); _eventsSub?.cancel(); _events?.close(); _spatialSubscription?.cancel(); _spatialChannel?.close(); _spatial.dispose(); _environmentStream?.dispose(); _spatialVideoStream?.dispose(); _pc?.close(); _localStream?.dispose(); _local.dispose(); _remote.dispose(); _environment.dispose(); super.dispose(); }
+  @override void dispose() { WidgetsBinding.instance.removeObserver(this); _poll?.cancel(); _statsTimer?.cancel(); _spatialStatusSub?.cancel(); _eventsSub?.cancel(); _events?.close(); _spatialSubscription?.cancel(); _spatialChannel?.close(); _spatial.dispose(); _environmentStream?.dispose(); _spatialVideoStream?.dispose(); _pc?.close(); _localStream?.dispose(); _local.dispose(); _remote.dispose(); _environment.dispose(); super.dispose(); }
   @override Widget build(BuildContext context) => Scaffold(
     backgroundColor: const Color(0xFF050B16),
     appBar: AppBar(title: Text('ORBILINK 3D · ${widget.peerName}'), backgroundColor: Colors.transparent),
@@ -351,7 +422,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
         Positioned(left: 14, bottom: 14, child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)), child: Text(_status, style: const TextStyle(fontSize: 12)))),
       ])),
       Container(width: double.infinity, padding: const EdgeInsets.all(14), color: const Color(0xFF101B2D), child: Column(children: [
-        Row(mainAxisAlignment: MainAxisAlignment.center, children: [const Icon(Icons.graphic_eq, color: Colors.tealAccent, size: 18), const SizedBox(width: 7), Flexible(child: Text('IA de chamada: áudio protegido · $_quality', style: const TextStyle(fontSize: 12)))]),
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [const Icon(Icons.graphic_eq, color: Colors.tealAccent, size: 18), const SizedBox(width: 7), Flexible(child: Text('Qualidade adaptativa: $_quality', style: const TextStyle(fontSize: 12)))]),
         const SizedBox(height: 6),
         Text('DUAL VISION: $_spatialStatus', textAlign: TextAlign.center, style: const TextStyle(fontSize: 10, color: Colors.white60)),
         const SizedBox(height: 10),
@@ -366,9 +437,10 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
           style: const ButtonStyle(visualDensity: VisualDensity.compact),
         ),
         const SizedBox(height: 12),
-        Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+        Wrap(alignment: WrapAlignment.center, spacing: 14, runSpacing: 8, children: [
           _control(_muted ? Icons.mic_off : Icons.mic, _muted ? 'Ativar som' : 'Silenciar', _toggleMute),
           _control(_cameraOff ? Icons.videocam_off : Icons.videocam, 'Câmara', _toggleCamera),
+          _control(Icons.face, 'Rosto 3D', _toggleFaceCapture),
           _control(Icons.view_in_ar, 'Captura 3D', _toggleSpatialCapture),
           _control(_speaker ? Icons.volume_up : Icons.hearing, 'Áudio', () async { _speaker = !_speaker; await Helper.setSpeakerphoneOn(_speaker); if (mounted) setState(() {}); }),
           _control(Icons.call_end, 'Terminar', _end, danger: true),
